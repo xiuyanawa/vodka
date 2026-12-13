@@ -558,9 +558,16 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if !launch.game_language.is_empty() && launch.game_language != "auto" {
         child.env("LARP_GAME_LANGUAGE", &launch.game_language);
     }
-    // The in-game panels (F9, F10) follow the launcher's own language. The
-    // engine knows `en` and `zh-CN`; any other choice falls back to English.
-    child.env("LARP_UI_LANGUAGE", &config.language);
+    // The in-game panels (F9, F10) follow the launcher's own language. `auto`
+    // is resolved here rather than in the engine, so a Chinese Windows with
+    // the launcher on auto gets Chinese panels. The engine knows `zh-CN` and
+    // falls back to English for every other value.
+    let ui_language = if config.language == "auto" {
+        config::system_language().unwrap_or_else(|| "auto".to_owned())
+    } else {
+        config.language.clone()
+    };
+    child.env("LARP_UI_LANGUAGE", &ui_language);
     if !launch.allow_tearing {
         child.env("LARP_NO_TEARING", "1");
     }
@@ -2260,13 +2267,18 @@ mod tests {
                 .find(|(key, _)| key.eq_ignore_ascii_case("LARP_UI_LANGUAGE"))
                 .and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()))
         };
-        for language in ["zh-CN", "en-US", "de-DE"] {
+        for language in ["zh-CN", "en", "de", "zh-TW"] {
             config.language = language.into();
             config.validate().unwrap();
             assert_eq!(ui_language(&config).as_deref(), Some(language), "{language}");
         }
-        // The engine only knows `en` and `zh-CN`; any other launcher language
-        // is passed through and falls back to English there.
+        // `auto` is resolved from the Windows display language here, so a
+        // Chinese Windows gets Chinese panels without being told to.
+        config.language = "auto".into();
+        config.validate().unwrap();
+        let expected = config::system_language().unwrap_or_else(|| "auto".to_owned());
+        assert_eq!(ui_language(&config).as_deref(), Some(expected.as_str()));
+        // The engine knows `zh-CN` and falls back to English for the rest.
         assert!(is_managed_larp_env("LARP_UI_LANGUAGE"));
     }
 

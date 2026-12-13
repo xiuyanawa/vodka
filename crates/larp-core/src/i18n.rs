@@ -18,16 +18,22 @@ use std::sync::OnceLock;
 
 mod zh_cn;
 
-/// The languages the panels can be drawn in.
-const LANGUAGES: &[&str] = &["en", "zh-CN"];
-
-/// The panel language, read once from `LARP_UI_LANGUAGE`; `en` when it is unset
-/// or says anything else.
+/// The panel language, read once from `LARP_UI_LANGUAGE`; `en` when it is
+/// unset or says anything else.
+///
+/// Only `zh-CN` is matched, exactly and without regard to case: the subset is
+/// Simplified Chinese, so a Traditional Chinese launcher language falls back
+/// to English rather than showing the wrong script. The launcher's other
+/// languages are not errors either, so nothing is warned about.
 pub fn language() -> &'static str {
     static LANGUAGE: OnceLock<&'static str> = OnceLock::new();
-    LANGUAGE.get_or_init(|| match crate::switch::word("LARP_UI_LANGUAGE", LANGUAGES) {
-        Some(said) => said,
-        None => "en",
+    LANGUAGE.get_or_init(|| {
+        let said = std::env::var_os("LARP_UI_LANGUAGE")
+            .map(|v| v.to_string_lossy().trim().to_ascii_lowercase());
+        match said.as_deref() {
+            Some("zh-cn") => "zh-CN",
+            _ => "en",
+        }
     })
 }
 
@@ -104,7 +110,7 @@ mod tests {
     fn english_is_the_default_and_passes_text_through() {
         // The language is cached for the process, so this asserts the shape of
         // the fallback rather than a particular environment.
-        assert!(LANGUAGES.contains(&language()));
+        assert!(matches!(language(), "en" | "zh-CN"));
         assert_eq!(tr("a string with no translation"), "a string with no translation");
     }
 
