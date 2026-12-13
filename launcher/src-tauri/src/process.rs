@@ -316,6 +316,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_PERF_OVERLAY",
     "LARP_HIDE_PIPELINE_BANNER",
     "LARP_GAME_LANGUAGE",
+    "LARP_UI_LANGUAGE",
     "LARP_ULTRAWIDE",
     "LARP_MODS_DIR",
     "LARP_NO_TEARING",
@@ -557,6 +558,9 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if !launch.game_language.is_empty() && launch.game_language != "auto" {
         child.env("LARP_GAME_LANGUAGE", &launch.game_language);
     }
+    // The in-game panels (F9, F10) follow the launcher's own language. The
+    // engine knows `en` and `zh-CN`; any other choice falls back to English.
+    child.env("LARP_UI_LANGUAGE", &config.language);
     if !launch.allow_tearing {
         child.env("LARP_NO_TEARING", "1");
     }
@@ -2230,6 +2234,40 @@ mod tests {
             }
             assert!(is_managed_larp_env(key), "{key} is set by prepare_command but not managed");
         }
+    }
+
+    #[test]
+    fn ui_language_follows_the_launcher_language() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        let game = temp.path().join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("vodka.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let ui_language = |config: &Config| {
+            let child = prepare_command(config, &root, Kind::Play).unwrap();
+            child
+                .get_envs()
+                .find(|(key, _)| key.eq_ignore_ascii_case("LARP_UI_LANGUAGE"))
+                .and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()))
+        };
+        for language in ["zh-CN", "en-US", "de-DE"] {
+            config.language = language.into();
+            config.validate().unwrap();
+            assert_eq!(ui_language(&config).as_deref(), Some(language), "{language}");
+        }
+        // The engine only knows `en` and `zh-CN`; any other launcher language
+        // is passed through and falls back to English there.
+        assert!(is_managed_larp_env("LARP_UI_LANGUAGE"));
     }
 
     #[test]
