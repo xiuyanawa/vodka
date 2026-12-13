@@ -152,13 +152,13 @@ pub(super) fn when(when: When) -> String {
 }
 
 /// [`when`] as the menu draws it, in the panel language.
-pub(super) fn when_shown(when: When) -> String {
-    match when {
+pub(super) fn when_shown(w: When) -> String {
+    match w {
         When::Start(why) => larp_core::i18n::tr_with(
             "Takes effect at the next start ({why}).",
             &[("why", larp_core::i18n::tr(why))],
         ),
-        _ => larp_core::i18n::tr(&when(when)).to_owned(),
+        _ => larp_core::i18n::tr(&when(w)).to_owned(),
     }
 }
 
