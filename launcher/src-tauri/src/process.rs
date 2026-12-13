@@ -316,6 +316,7 @@ const MANAGED_LARP_ENV_KEYS: &[&str] = &[
     "LARP_PERF_OVERLAY",
     "LARP_HIDE_PIPELINE_BANNER",
     "LARP_GAME_LANGUAGE",
+    "LARP_UI_LANGUAGE",
     "LARP_ULTRAWIDE",
     "LARP_MODS_DIR",
     "LARP_NO_TEARING",
@@ -557,6 +558,16 @@ fn prepare_command(config: &Config, root: &Path, kind: Kind) -> Result<Command> 
     if !launch.game_language.is_empty() && launch.game_language != "auto" {
         child.env("LARP_GAME_LANGUAGE", &launch.game_language);
     }
+    // The in-game panels (F9, F10) follow the launcher's own language. `auto`
+    // is resolved here rather than in the engine, so a Chinese Windows with
+    // the launcher on auto gets Chinese panels. The engine knows `zh-CN` and
+    // falls back to English for every other value.
+    let ui_language = if config.language == "auto" {
+        config::system_language().unwrap_or_else(|| "auto".to_owned())
+    } else {
+        config.language.clone()
+    };
+    child.env("LARP_UI_LANGUAGE", &ui_language);
     if !launch.allow_tearing {
         child.env("LARP_NO_TEARING", "1");
     }
@@ -2230,6 +2241,45 @@ mod tests {
             }
             assert!(is_managed_larp_env(key), "{key} is set by prepare_command but not managed");
         }
+    }
+
+    #[test]
+    fn ui_language_follows_the_launcher_language() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("launcher");
+        let game = temp.path().join("game");
+        fs::create_dir_all(&game).unwrap();
+        fs::write(game.join(GAME_EXE), b"exe").unwrap();
+        let mut config = Config {
+            paths: config::Paths {
+                game_dir: game,
+                larp_exe: root.join("vodka.exe"),
+                data_dir: temp.path().join("data"),
+                cache_dir: temp.path().join("cache"),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let ui_language = |config: &Config| {
+            let child = prepare_command(config, &root, Kind::Play).unwrap();
+            child
+                .get_envs()
+                .find(|(key, _)| key.eq_ignore_ascii_case("LARP_UI_LANGUAGE"))
+                .and_then(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()))
+        };
+        for language in ["zh-CN", "en", "de", "zh-TW"] {
+            config.language = language.into();
+            config.validate().unwrap();
+            assert_eq!(ui_language(&config).as_deref(), Some(language), "{language}");
+        }
+        // `auto` is resolved from the Windows display language here, so a
+        // Chinese Windows gets Chinese panels without being told to.
+        config.language = "auto".into();
+        config.validate().unwrap();
+        let expected = config::system_language().unwrap_or_else(|| "auto".to_owned());
+        assert_eq!(ui_language(&config).as_deref(), Some(expected.as_str()));
+        // The engine knows `zh-CN` and falls back to English for the rest.
+        assert!(is_managed_larp_env("LARP_UI_LANGUAGE"));
     }
 
     #[test]

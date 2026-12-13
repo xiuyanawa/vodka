@@ -83,6 +83,8 @@ impl Opt {
         }
     }
 
+    /// The choice as the file and the log name it: the canonical English text,
+    /// never translated. The menu translates it where it draws it.
     fn text(&self, pick: Pick) -> String {
         match pick {
             None if self.def.target == Target::FirstPersonFov => "Game default".to_owned(),
@@ -100,6 +102,9 @@ impl Opt {
     }
 
     /// A number as its choice's text if one has it.
+    ///
+    /// Not translated: this is also what `settings.ini` is written with, and
+    /// the file's values are the canonical English ones.
     fn number(&self, v: f64) -> String {
         if let Some(c) = self.def.choices.iter().find(|c| (c.value - v).abs() < 1e-4) {
             return c.text.to_owned();

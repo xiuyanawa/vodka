@@ -652,22 +652,28 @@ fn raster(panel: &Panel, look: Look) -> Picture {
         fill(one, one, width.saturating_sub(one), (one + stripe).min(height), p.accent);
     }
     for (column, top, big, text, colour) in texts {
-        for (i, c) in text.chars().enumerate() {
-            let column = column + i as u32 * big;
-            if column + big > u32::from(panel.columns) {
+        // A Chinese glyph takes two columns, so the advance is counted in
+        // columns rather than in characters.
+        let mut at = column;
+        for c in text.chars() {
+            let wide = font::cells(c);
+            if at + wide * big > u32::from(panel.columns) {
                 break;
             }
+            let column = at;
+            at += wide * big;
             if c == ' ' {
                 continue;
             }
             let glyph = font::glyph(c);
+            let across = font::pixel_width(c);
             let left = look.margin + column * CELL_W + big;
             // The picture's pixels for one of the glyph's.
             let k = look.scale * big as f32;
             let (x0, y0) = (px(left), px(top));
             // Sampling below uses the rounded origin. Rounding the far
             // edge separately can lose the final partial column or row.
-            let x1 = (x0 + (glyph[0].len() as f32 * k).ceil() as u32).min(width);
+            let x1 = (x0 + (across as f32 * k).ceil() as u32).min(width);
             let y1 = (y0 + (GLYPH_H as f32 * k).ceil() as u32).min(height);
             for y in y0..y1 {
                 let (v0, v1) = ((y - y0) as f32 / k, (y + 1 - y0) as f32 / k);
@@ -676,7 +682,7 @@ fn raster(panel: &Panel, look: Look) -> Picture {
                     let mut cover = 0.0f32;
                     for gy in (v0 as usize)..glyph.len().min(v1.ceil() as usize) {
                         let tall = v1.min(gy as f32 + 1.0) - v0.max(gy as f32);
-                        for gx in (u0 as usize)..glyph[gy].len().min(u1.ceil() as usize) {
+                        for gx in (u0 as usize)..across.min(u1.ceil() as usize) {
                             if glyph[gy][gx] {
                                 cover += tall * (u1.min(gx as f32 + 1.0) - u0.max(gx as f32));
                             }
@@ -1066,6 +1072,51 @@ mod copy {
                 assert_eq!(menu, original[0]);
                 assert_eq!(banner, original[2]);
             }
+        }
+
+        /// Whether the panel with `text` at column 0 differs from the same
+        /// panel with an empty span, and where. Everything but the text's ink
+        /// is identical, so a difference is the text's and nothing else.
+        fn ink_bounds(text: &str, columns: u16, limit: u32) -> (usize, usize) {
+            let panel = |text: &str| Panel {
+                columns,
+                rows: vec![Row {
+                    spans: vec![Span { column: 0, text: text.to_owned(), tone: Tone::Text }],
+                    band: Band::Plain,
+                }],
+            };
+            let drew = raster(&panel(text), Look::menu(1));
+            let blank = raster(&panel(""), Look::menu(1));
+            assert_eq!((drew.width, drew.height), (blank.width, blank.height));
+            let (mut inside, mut past) = (0usize, 0usize);
+            for y in 0..drew.height {
+                for x in 0..drew.width {
+                    let at = (y * drew.width + x) as usize;
+                    if drew.pixels[at] != blank.pixels[at] {
+                        if x >= limit { past += 1 } else { inside += 1 }
+                    }
+                }
+            }
+            (inside, past)
+        }
+
+        #[test]
+        fn chinese_glyphs_take_two_columns_and_stay_inside_the_panel() {
+            // Eight wide characters take sixteen columns of thirty.
+            let limit = crate::overlay::MARGIN + 16 * crate::overlay::CELL_W;
+            let (inside, past) = ink_bounds("分辨率与显存预算", 30, limit);
+            assert!(inside > 0, "the glyphs drew nothing");
+            assert_eq!(past, 0, "ink past the text's columns");
+        }
+
+        #[test]
+        fn chinese_text_past_the_edge_is_cut_not_wrapped_or_overflowing() {
+            // Five wide characters fit in ten columns; the rest is cut, and
+            // nothing of it reaches past the panel's edge.
+            let limit = crate::overlay::MARGIN + 10 * crate::overlay::CELL_W;
+            let (inside, past) = ink_bounds(&"分辨率与显存预算".repeat(4), 10, limit);
+            assert!(inside > 0, "the glyphs drew nothing");
+            assert_eq!(past, 0, "ink past the panel's columns");
         }
 
         #[test]

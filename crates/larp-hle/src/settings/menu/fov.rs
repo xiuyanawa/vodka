@@ -30,20 +30,20 @@ pub(super) fn row(opt: &Opt, selected: bool, edit: Option<usize>) -> Row {
         spans: vec![
             span(
                 LABEL_AT,
-                opt.def.label,
+                larp_core::i18n::tr(opt.def.label),
                 if selected { Tone::Heading } else { Tone::Text },
             ),
-            span(21, opt.text(value), Tone::Value),
+            span(21, super::value_text(&opt.text(value)), Tone::Value),
             span(
                 WHEN_AT,
-                RESET,
+                larp_core::i18n::tr(RESET),
                 if value.is_some() {
                     Tone::Text
                 } else {
                     Tone::Dim
                 },
             ),
-            span(WHEN_AT + 10, "now", Tone::Now),
+            span(WHEN_AT + 10, larp_core::i18n::tr("now"), Tone::Now),
         ],
     }
 }

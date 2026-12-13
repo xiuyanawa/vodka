@@ -140,11 +140,25 @@ pub(super) fn values(setting: &Setting) -> String {
 }
 
 /// When a change takes effect, as the file's comments and the menu say it.
+///
+/// Not translated: this is written into `settings.ini`'s comments, which stay
+/// English. The menu translates it where it draws it.
 pub(super) fn when(when: When) -> String {
     match when {
         When::Now => "Takes effect at once.".into(),
         When::Reset => "Takes effect at once: the title makes its renderer's resources again.".into(),
         When::Start(why) => format!("Takes effect at the next start ({why})."),
+    }
+}
+
+/// [`when`] as the menu draws it, in the panel language.
+pub(super) fn when_shown(w: When) -> String {
+    match w {
+        When::Start(why) => larp_core::i18n::tr_with(
+            "Takes effect at the next start ({why}).",
+            &[("why", larp_core::i18n::tr(why))],
+        ),
+        _ => larp_core::i18n::tr(&when(w)).to_owned(),
     }
 }
 
