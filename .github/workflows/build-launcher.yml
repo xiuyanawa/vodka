@@ -1,0 +1,46 @@
+name: Build launcher
+
+# Builds the Tauri launcher on demand and uploads the executable as an
+# artifact. `check.yml` only tests; nothing else produces a binary.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install pnpm
+        run: npm install --global pnpm@11.21.0
+      - name: Install the launcher's dependencies
+        working-directory: launcher
+        run: pnpm install --frozen-lockfile
+        env:
+          COREPACK_ENABLE_AUTO_PIN: '0'
+      - name: Build the launcher's web UI
+        working-directory: launcher
+        run: pnpm run build
+        env:
+          COREPACK_ENABLE_AUTO_PIN: '0'
+      - name: Build the launcher
+        working-directory: launcher/src-tauri
+        run: cargo build --release --locked
+      - name: Upload the launcher
+        uses: actions/upload-artifact@v4
+        with:
+          name: larp-launcher
+          path: launcher/src-tauri/target/release/larp-launcher.exe
+          if-no-files-found: error
