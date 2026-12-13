@@ -225,10 +225,13 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
                             ("path", path.file_name().and_then(|n| n.to_str()).unwrap_or("bindings.ini")),
                         ],
                     ),
-                    Err(e) => tr_with(
-                        "Cleared {control}, could not save ({e}).",
-                        &[("control", label), ("e", &e.to_string())],
-                    ),
+                    Err(e) => {
+                        let e = e.to_string();
+                        tr_with(
+                            "Cleared {control}, could not save ({e}).",
+                            &[("control", label), ("e", e.as_str())],
+                        )
+                    }
                 });
             } else {
                 let name = mnk::vk_name(vk);
@@ -238,14 +241,17 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
                         "Bound {control} -> {name} ({path}).",
                         &[
                             ("control", label),
-                            ("name", &name),
+                            ("name", name.as_str()),
                             ("path", path.file_name().and_then(|n| n.to_str()).unwrap_or("bindings.ini")),
                         ],
                     ),
-                    Err(e) => tr_with(
-                        "Could not bind {control} -> {name} ({e}).",
-                        &[("control", label), ("name", &name), ("e", &e.to_string())],
-                    ),
+                    Err(e) => {
+                        let e = e.to_string();
+                        tr_with(
+                            "Could not bind {control} -> {name} ({e}).",
+                            &[("control", label), ("name", name.as_str()), ("e", e.as_str())],
+                        )
+                    }
                 });
             }
             show(s);
@@ -522,10 +528,10 @@ fn act_on_controls(s: &mut State, act: u32) {
                         "Reset controls to defaults ({path}).",
                         &[("path", p.file_name().and_then(|n| n.to_str()).unwrap_or("bindings.ini"))],
                     ),
-                    Err(e) => tr_with(
-                        "Could not reset bindings.ini ({e}).",
-                        &[("e", &e.to_string())],
-                    ),
+                    Err(e) => {
+                        let e = e.to_string();
+                        tr_with("Could not reset bindings.ini ({e}).", &[("e", e.as_str())])
+                    }
                 });
             }
             _ => s.menu.edit = Some(control_current_idx(row)),
@@ -892,7 +898,10 @@ fn show_controls(s: &State) {
     }
 
     let status = s.menu.note.clone().map(|n| tr(&n).to_owned()).unwrap_or_else(|| match mnk::bindings_path() {
-        Some(p) => tr_with("File: {path}", &[("path", &p.display().to_string())]),
+        Some(p) => {
+            let path = p.display().to_string();
+            tr_with("File: {path}", &[("path", path.as_str())])
+        }
         None => tr("Inactive: Mouse & Keyboard disabled (LARP_MNK=0, Enabled=0, or invalid bindings.ini).").to_owned(),
     });
     let max_status = (COLUMNS - 2) as usize;

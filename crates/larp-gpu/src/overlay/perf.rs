@@ -957,7 +957,7 @@ mod sampler {
                 for (label, value, _) in framewarp_rows(stats) {
                     assert!(
                         larp_core::i18n::display_width(label) + 1
-                            + larp_core::i18n::display_width(value)
+                            + larp_core::i18n::display_width(&value)
                             <= COLUMNS as usize,
                         "row too wide: '{label}' + '{value}' > {COLUMNS}"
                     );
