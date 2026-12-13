@@ -9,6 +9,7 @@ mod fov;
 
 use std::time::{Duration, Instant};
 
+use larp_core::i18n::{char_cells, display_width, tr, tr_with};
 use larp_game::settings::{Page, Target, When};
 use larp_gpu::overlay::{self, Band, Panel, Row, Span, Tone};
 
@@ -213,25 +214,38 @@ pub fn input_with_keys(held: u32, anything: bool, raw_vks: &[u8]) -> bool {
             s.menu.rebind_swallow = true;
             let meta = mnk::CONTROLS[rb.control_idx];
             if vk == 0x1B /* Esc */ {
-                s.menu.note = Some("Rebind cancelled.".to_owned());
+                s.menu.note = Some(tr("Rebind cancelled.").to_owned());
             } else if vk == 0x2E /* Delete */ {
+                let label = tr(meta.label);
                 s.menu.note = Some(match mnk::set_binding(meta.key, None) {
-                    Ok(path) => format!(
-                        "Cleared {} (saved {}).",
-                        meta.label,
-                        path.file_name().and_then(|n| n.to_str()).unwrap_or("bindings.ini")
+                    Ok(path) => tr_with(
+                        "Cleared {control} (saved {path}).",
+                        &[
+                            ("control", label),
+                            ("path", path.file_name().and_then(|n| n.to_str()).unwrap_or("bindings.ini")),
+                        ],
                     ),
-                    Err(e) => format!("Cleared {}, could not save ({e}).", meta.label),
+                    Err(e) => tr_with(
+                        "Cleared {control}, could not save ({e}).",
+                        &[("control", label), ("e", &e.to_string())],
+                    ),
                 });
             } else {
                 let name = mnk::vk_name(vk);
+                let label = tr(meta.label);
                 s.menu.note = Some(match mnk::set_binding(meta.key, Some(vk)) {
-                    Ok(path) => format!(
-                        "Bound {} -> {name} ({}).",
-                        meta.label,
-                        path.file_name().and_then(|n| n.to_str()).unwrap_or("bindings.ini")
+                    Ok(path) => tr_with(
+                        "Bound {control} -> {name} ({path}).",
+                        &[
+                            ("control", label),
+                            ("name", &name),
+                            ("path", path.file_name().and_then(|n| n.to_str()).unwrap_or("bindings.ini")),
+                        ],
                     ),
-                    Err(e) => format!("Could not bind {} -> {name} ({e}).", meta.label),
+                    Err(e) => tr_with(
+                        "Could not bind {control} -> {name} ({e}).",
+                        &[("control", label), ("name", &name), ("e", &e.to_string())],
+                    ),
                 });
             }
             show(s);
@@ -494,7 +508,7 @@ fn act_on_controls(s: &mut State, act: u32) {
         s.menu.page = (s.menu.page + 1) % PAGE_COUNT;
     } else if act & CONFIRM != 0 {
         if !mnk::enabled() {
-            s.menu.note = Some("Mouse & Keyboard inactive (check Enabled=1 or bindings.ini syntax).".to_owned());
+            s.menu.note = Some(tr("Mouse & Keyboard inactive (check Enabled=1 or bindings.ini syntax).").to_owned());
             return;
         }
         match row {
@@ -504,11 +518,14 @@ fn act_on_controls(s: &mut State, act: u32) {
             }
             ControlRow::ResetDefaults => {
                 s.menu.note = Some(match mnk::reset_defaults() {
-                    Ok(p) => format!(
-                        "Reset controls to defaults ({}).",
-                        p.file_name().and_then(|n| n.to_str()).unwrap_or("bindings.ini")
+                    Ok(p) => tr_with(
+                        "Reset controls to defaults ({path}).",
+                        &[("path", p.file_name().and_then(|n| n.to_str()).unwrap_or("bindings.ini"))],
                     ),
-                    Err(e) => format!("Could not reset bindings.ini ({e})."),
+                    Err(e) => tr_with(
+                        "Could not reset bindings.ini ({e}).",
+                        &[("e", &e.to_string())],
+                    ),
                 });
             }
             _ => s.menu.edit = Some(control_current_idx(row)),
@@ -570,8 +587,9 @@ fn act_on(s: &mut State, act: u32) {
     } else if act & CONFIRM != 0 {
         match s.opts[o].def.env.filter(|_| s.opts[o].env.is_some()) {
             Some(var) => {
-                s.menu.note = Some(format!(
-                    "Fixed by {var} in the environment: not changed here."
+                s.menu.note = Some(tr_with(
+                    "Fixed by {var} in the environment: not changed here.",
+                    &[("var", var)],
                 ))
             }
             None => {
@@ -615,7 +633,7 @@ fn change(s: &mut State, o: usize, to: Pick) {
         if def.target == Target::FirstPersonFov {
             super::ours(def.target, opt.written());
         }
-        s.menu.note = Some("Could not save settings.ini. Check file access and try again.".into());
+        s.menu.note = Some(tr("Could not save settings.ini. Check file access and try again.").to_owned());
         tracing::warn!(path = %s.path.display(), %e, "settings: menu choice not saved");
         return;
     }
@@ -643,17 +661,47 @@ fn change(s: &mut State, o: usize, to: Pick) {
     );
 }
 
+/// A choice as the menu draws it. [`super::Opt::text`] builds the canonical
+/// English the file and the log use; the composite forms it makes are
+/// translated here, at the display, and nowhere else.
+fn value_text(text: &str) -> String {
+    if let Some(deg) = text.strip_suffix(" deg") {
+        return tr_with("{deg} deg", &[("deg", deg)]);
+    }
+    if let Some(ours) = text.strip_prefix("default (").and_then(|r| r.strip_suffix(')')) {
+        return tr_with("default ({ours})", &[("ours", tr(ours))]);
+    }
+    if let Some(value) = text.strip_prefix("title (").and_then(|r| r.strip_suffix(')')) {
+        return tr_with("title ({value})", &[("value", value)]);
+    }
+    tr(text).to_owned()
+}
+
+/// The text on lines of at most `width` grid columns.
+///
+/// Width is counted in columns, not bytes or characters: a Chinese character
+/// takes two. English breaks between words as it always did; Chinese has no
+/// spaces, so a whole sentence arrives as one word and is broken by columns.
 fn wrap(text: &str, width: usize) -> Vec<String> {
-    let mut lines = vec![String::new()];
+    let mut lines: Vec<String> = vec![String::new()];
+    let mut used = 0;
     for word in text.split_whitespace() {
-        let line = lines.last_mut().expect("one line at least");
-        if !line.is_empty() && line.len() + 1 + word.len() > width {
-            lines.push(word.to_owned());
-        } else {
-            if !line.is_empty() {
-                line.push(' ');
+        if used > 0 && used + 1 + display_width(word) > width {
+            lines.push(String::new());
+            used = 0;
+        }
+        if used > 0 {
+            lines.last_mut().expect("one line at least").push(' ');
+            used += 1;
+        }
+        for c in word.chars() {
+            let wide = char_cells(c) as usize;
+            if used + wide > width {
+                lines.push(String::new());
+                used = 0;
             }
-            line.push_str(word);
+            lines.last_mut().expect("one line at least").push(c);
+            used += wide;
         }
     }
     lines
@@ -673,23 +721,25 @@ fn rule() -> Row {
 
 fn when_text(when: When) -> (&'static str, Tone) {
     match when {
-        When::Now => ("now", Tone::Now),
-        When::Reset => ("now, resets", Tone::Now),
-        When::Start(_) => ("next start", Tone::Later),
+        When::Now => (tr("now"), Tone::Now),
+        When::Reset => (tr("now, resets"), Tone::Now),
+        When::Start(_) => (tr("next start"), Tone::Later),
     }
 }
 
 fn title_bar(page: usize) -> Row {
-    let mut title = vec![span(1, "Settings", Tone::Heading)];
+    let mut title = vec![span(1, tr("Settings"), Tone::Heading)];
     let mut column = 42;
     for (i, name) in ["Picture", "Untested", "Controls"].iter().enumerate() {
         let tone = if i == page { Tone::Value } else { Tone::Dim };
+        let name = tr(name);
         let text = if i == page {
             format!("[{name}]")
         } else {
             format!(" {name} ")
         };
-        let width = text.len() as u16 + 1;
+        // Columns, not bytes: a Chinese tab name is two columns a character.
+        let width = display_width(&text) as u16 + 1;
         title.push(span(column, text, tone));
         column += width;
     }
@@ -779,7 +829,7 @@ fn show_controls(s: &State) {
     rows.push(row(
         Band::Plain,
         vec![
-            span(1, "Live Mouse & Keyboard (set in-game Controls preset to Classic).", Tone::Dim),
+            span(1, tr("Live Mouse & Keyboard (set in-game Controls preset to Classic)."), Tone::Dim),
             span(WHEN_AT + 6, format!("{}/{}", at + 1, list.len()), Tone::Dim),
         ],
     ));
@@ -793,20 +843,22 @@ fn show_controls(s: &State) {
         let selected = top + slot == at;
         let (label, value, when, _) = control_row_view(item);
         let label_tone = if selected { Tone::Heading } else { Tone::Text };
+        // The tone is chosen from the canonical word, before it is translated.
         let when_tone = match when {
             "next start" => Tone::Later,
             "rebind" => Tone::Dim,
             _ => Tone::Now,
         };
-        let mut spans = vec![span(LABEL_AT, label, label_tone)];
+        let when = tr(when);
+        let mut spans = vec![span(LABEL_AT, tr(label), label_tone)];
         if selected && s.menu.rebind.is_some() {
-            spans.push(span(VALUE_AT, "[ Press key... ]", Tone::Later));
-            spans.push(span(WHEN_AT, "listening", Tone::Later));
+            spans.push(span(VALUE_AT, tr("[ Press key... ]"), Tone::Later));
+            spans.push(span(WHEN_AT, tr("listening"), Tone::Later));
         } else if let Some(e) = s.menu.edit.filter(|_| selected) {
-            spans.push(span(VALUE_AT, format!("< {} >", control_choice_text(item, e)), Tone::Value));
+            spans.push(span(VALUE_AT, format!("< {} >", tr(&control_choice_text(item, e))), Tone::Value));
             spans.push(span(WHEN_AT, when, when_tone));
         } else {
-            spans.push(span(VALUE_AT, value, Tone::Value));
+            spans.push(span(VALUE_AT, tr(&value), Tone::Value));
             spans.push(span(WHEN_AT, when, when_tone));
         }
         rows.push(row(if selected { Band::Selected } else { Band::Plain }, spans));
@@ -814,18 +866,21 @@ fn show_controls(s: &State) {
 
     rows.push(rule());
     let about_text = list.get(at).map_or("", |&item| control_row_view(item).3);
-    let mut about = wrap(about_text, (COLUMNS - 2) as usize);
+    let mut about = wrap(tr(about_text), (COLUMNS - 2) as usize);
     about.resize(ABOUT_ROWS, String::new());
     for line in about.into_iter().take(ABOUT_ROWS) {
         rows.push(row(Band::Plain, vec![span(1, line, Tone::Text)]));
     }
 
     let effect_text = if s.menu.rebind.is_some() {
-        "Press any keyboard key or Mouse1..Mouse5 to bind. Esc cancels; Delete clears.".to_owned()
+        tr("Press any keyboard key or Mouse1..Mouse5 to bind. Esc cancels; Delete clears.").to_owned()
     } else if let Some(ControlRow::Bind(i)) = list.get(at).copied() {
-        format!("Default: {}. Applies immediately and saves to bindings.ini.", mnk::CONTROLS[i].default_text)
+        tr_with(
+            "Default: {binding}. Applies immediately and saves to bindings.ini.",
+            &[("binding", mnk::CONTROLS[i].default_text)],
+        )
     } else {
-        "Applies immediately and saves to bindings.ini. Hotkeys: F5 on-foot, F6 cursor, F8 auto-center, [/] sens.".to_owned()
+        tr("Applies immediately and saves to bindings.ini. Hotkeys: F5 on-foot, F6 cursor, F8 auto-center, [/] sens.").to_owned()
     };
     let mut effect = wrap(&effect_text, (COLUMNS - 2) as usize);
     effect.resize(EFFECT_ROWS, String::new());
@@ -836,20 +891,25 @@ fn show_controls(s: &State) {
         ));
     }
 
-    let status = s.menu.note.clone().unwrap_or_else(|| match mnk::bindings_path() {
-        Some(p) => format!("File: {}", p.display()),
-        None => "Inactive: Mouse & Keyboard disabled (LARP_MNK=0, Enabled=0, or invalid bindings.ini).".to_owned(),
+    let status = s.menu.note.clone().map(|n| tr(&n).to_owned()).unwrap_or_else(|| match mnk::bindings_path() {
+        Some(p) => tr_with("File: {path}", &[("path", &p.display().to_string())]),
+        None => tr("Inactive: Mouse & Keyboard disabled (LARP_MNK=0, Enabled=0, or invalid bindings.ini).").to_owned(),
     });
     let max_status = (COLUMNS - 2) as usize;
-    let status = if status.chars().count() > max_status {
-        let tail: String = status
-            .chars()
-            .rev()
-            .take(max_status - 3)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect();
+    let status = if display_width(&status) > max_status {
+        // Keep the tail, counted in columns so a Chinese character is never
+        // cut in half.
+        let mut tail: Vec<char> = Vec::new();
+        let mut used = 0;
+        for c in status.chars().rev() {
+            let wide = char_cells(c) as usize;
+            if used + wide > max_status - 3 {
+                break;
+            }
+            tail.push(c);
+            used += wide;
+        }
+        let tail: String = tail.into_iter().rev().collect();
         format!("...{tail}")
     } else {
         status
@@ -857,11 +917,11 @@ fn show_controls(s: &State) {
     rows.push(row(Band::Plain, vec![span(1, status, Tone::Later)]));
     rows.push(rule());
     let hints = if s.menu.rebind.is_some() {
-        "Press key or Mouse1-5   Esc cancel   Delete clear"
+        tr("Press key or Mouse1-5   Esc cancel   Delete clear")
     } else if s.menu.edit.is_some() {
-        "Left/Right choose   A/Enter set   B/Esc cancel"
+        tr("Left/Right choose   A/Enter set   B/Esc cancel")
     } else {
-        "Up/Down move  Left/Right tab  Enter edit/rebind  Esc close  F10 hide"
+        tr("Up/Down move  Left/Right tab  Enter edit/rebind  Esc close  F10 hide")
     };
     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
     overlay::show(Panel { columns: COLUMNS, rows });
@@ -881,8 +941,8 @@ fn show(s: &mut State) {
     let mut rows = Vec::new();
     rows.push(title_bar(page));
     let about_page = match PAGES[page] {
-        Page::Picture => "Read in the title's code.",
-        Page::Untested => "Read by the title; their effect on this host is not known.",
+        Page::Picture => tr("Read in the title's code."),
+        Page::Untested => tr("Read by the title; their effect on this host is not known."),
     };
     rows.push(row(
         Band::Plain,
@@ -908,23 +968,23 @@ fn show(s: &mut State) {
             continue;
         }
         let label_tone = if selected { Tone::Heading } else { Tone::Text };
-        let mut spans = vec![span(LABEL_AT, opt.def.label, label_tone)];
+        let mut spans = vec![span(LABEL_AT, tr(opt.def.label), label_tone)];
         match (&opt.env, s.menu.edit.filter(|_| selected)) {
             (Some((text, _)), _) => {
                 spans.push(span(VALUE_AT, text.clone(), Tone::Fixed));
-                spans.push(span(WHEN_AT, "environment", Tone::Fixed));
+                spans.push(span(WHEN_AT, tr("environment"), Tone::Fixed));
             }
             (None, Some(e)) => {
                 spans.push(span(
                     VALUE_AT,
-                    format!("< {} >", opt.text(pick(e))),
+                    format!("< {} >", value_text(&opt.text(pick(e)))),
                     Tone::Value,
                 ));
                 let (w, t) = when_text(opt.when(s.live));
                 spans.push(span(WHEN_AT, w, t));
             }
             (None, None) => {
-                spans.push(span(VALUE_AT, opt.text(opt.wanted), Tone::Value));
+                spans.push(span(VALUE_AT, value_text(&opt.text(opt.wanted)), Tone::Value));
                 let (w, t) = when_text(opt.when(s.live));
                 spans.push(span(WHEN_AT, w, t));
             }
@@ -940,7 +1000,7 @@ fn show(s: &mut State) {
     }
     rows.push(rule());
     let selected = list.get(at).map(|&o| &s.opts[o]);
-    let mut about = selected.map_or_else(Vec::new, |o| wrap(o.def.about, (COLUMNS - 2) as usize));
+    let mut about = selected.map_or_else(Vec::new, |o| wrap(tr(o.def.about), (COLUMNS - 2) as usize));
     about.resize(ABOUT_ROWS, String::new());
     for line in about.into_iter().take(ABOUT_ROWS) {
         rows.push(row(Band::Plain, vec![span(1, line, Tone::Text)]));
@@ -948,7 +1008,10 @@ fn show(s: &mut State) {
     let (effect, effect_tone, state_line) = match selected {
         Some(o) => match (&o.env, o.def.env) {
             (Some((text, _)), Some(var)) => (
-                format!("Fixed by {var}={text} in the environment; the file's value is not used."),
+                tr_with(
+                    "Fixed by {var}={text} in the environment; the file's value is not used.",
+                    &[("var", var), ("text", text)],
+                ),
                 Tone::Fixed,
                 if o.def.target == Target::UpscalerScale {
                     super::ours_status(o.def.target)
@@ -964,11 +1027,11 @@ fn show(s: &mut State) {
                     Tone::Later
                 };
                 let running = if o.wanted != o.running && !matches!(when, When::Now | When::Reset) {
-                    format!("This run: {}.", o.text(o.running))
+                    tr_with("This run: {value}.", &[("value", &value_text(&o.text(o.running)))])
                 } else {
                     super::ours_status(o.def.target)
                 };
-                (file::when(when), tone, running)
+                (file::when_shown(when), tone, running)
             }
         },
         None => (String::new(), Tone::Dim, String::new()),
@@ -986,18 +1049,18 @@ fn show(s: &mut State) {
             Band::Plain,
             vec![span(
                 1,
-                "No hooks for this build: the title's settings are not changed.",
+                tr("No hooks for this build: the title's settings are not changed."),
                 Tone::Fixed,
             )],
         );
     }
     rows.push(rule());
     let hints = if s.menu.edit.is_some() && selected.is_some_and(|o| o.def.target == Target::FirstPersonFov) {
-        "Left/Right adjust   Down reset   A/Enter save   B/Esc cancel"
+        tr("Left/Right adjust   Down reset   A/Enter save   B/Esc cancel")
     } else if s.menu.edit.is_some() {
-        "Left/Right choose   A/Enter set   B/Esc cancel"
+        tr("Left/Right choose   A/Enter set   B/Esc cancel")
     } else {
-        "Up/Down move   Left/Right page   A/Enter change   B/Esc close   F10 hide"
+        tr("Up/Down move   Left/Right page   A/Enter change   B/Esc close   F10 hide")
     };
     rows.push(row(Band::Plain, vec![span(1, hints, Tone::Dim)]));
     overlay::show(Panel {
@@ -1009,6 +1072,60 @@ fn show(s: &mut State) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The word wrap as it was before columns were counted: for ASCII the two
+    /// must agree, so translating nothing changes no English line.
+    fn old_wrap(text: &str, width: usize) -> Vec<String> {
+        let mut lines = vec![String::new()];
+        for word in text.split_whitespace() {
+            let line = lines.last_mut().expect("one line at least");
+            if !line.is_empty() && line.len() + 1 + word.len() > width {
+                lines.push(word.to_owned());
+            } else {
+                if !line.is_empty() {
+                    line.push(' ');
+                }
+                line.push_str(word);
+            }
+        }
+        lines
+    }
+
+    #[test]
+    fn wrap_is_unchanged_for_english() {
+        for text in [
+            "Output size the title renders at: its window, its back buffers and the targets sized from the output (the render size is a part of it).",
+            "Borderless: fills the whole monitor with Direct Flip and instant Alt+Tab (default). Windowed: standard movable window with a frame. Alt+Enter toggles while playing.",
+            "short",
+            "",
+            "a b c d e f g h i j k l m n o p q r s t u v w x y z",
+        ] {
+            for width in [20, 40, 74] {
+                assert_eq!(wrap(text, width), old_wrap(text, width), "{text:?} at {width}");
+            }
+        }
+    }
+
+    #[test]
+    fn wrap_breaks_chinese_by_columns_and_never_overflows() {
+        let text = "游戏渲染的输出尺寸：窗口、后台缓冲，以及按输出尺寸确定的渲染目标（渲染尺寸是其中一部分）。";
+        let lines = wrap(text, 74);
+        assert!(lines.len() >= 2, "a whole Chinese sentence must wrap: {lines:?}");
+        for line in &lines {
+            assert!(display_width(line) <= 74, "{line:?}");
+            assert!(!line.is_empty());
+        }
+        assert_eq!(lines.concat(), text.replace(' ', ""));
+    }
+
+    #[test]
+    fn value_text_translates_the_composite_forms() {
+        // In English these pass through untouched.
+        assert_eq!(value_text("Game default"), "Game default");
+        assert_eq!(value_text("default (on)"), "default (on)");
+        assert_eq!(value_text("title (1280x720)"), "title (1280x720)");
+        assert_eq!(value_text("91 deg"), "91 deg");
+    }
 
     #[test]
     fn reflection_quality_waits_for_restart_in_both_directions() {

@@ -33,3 +33,10 @@ node_modules/
 /logs/
 /saves/
 /storage/
+
+# The Unifont source cached by scripts/i18n/gen-cjk-glyphs.py; the generated
+# subset in crates/larp-gpu/src/overlay/font/cjk.rs is what is committed.
+/scripts/i18n/unifont_all-*.hex
+
+# Python bytecode from the i18n generators.
+__pycache__/

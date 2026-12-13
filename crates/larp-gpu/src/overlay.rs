@@ -652,22 +652,28 @@ fn raster(panel: &Panel, look: Look) -> Picture {
         fill(one, one, width.saturating_sub(one), (one + stripe).min(height), p.accent);
     }
     for (column, top, big, text, colour) in texts {
-        for (i, c) in text.chars().enumerate() {
-            let column = column + i as u32 * big;
-            if column + big > u32::from(panel.columns) {
+        // A Chinese glyph takes two columns, so the advance is counted in
+        // columns rather than in characters.
+        let mut at = column;
+        for c in text.chars() {
+            let wide = font::cells(c);
+            if at + wide * big > u32::from(panel.columns) {
                 break;
             }
+            let column = at;
+            at += wide * big;
             if c == ' ' {
                 continue;
             }
             let glyph = font::glyph(c);
+            let across = font::pixel_width(c);
             let left = look.margin + column * CELL_W + big;
             // The picture's pixels for one of the glyph's.
             let k = look.scale * big as f32;
             let (x0, y0) = (px(left), px(top));
             // Sampling below uses the rounded origin. Rounding the far
             // edge separately can lose the final partial column or row.
-            let x1 = (x0 + (glyph[0].len() as f32 * k).ceil() as u32).min(width);
+            let x1 = (x0 + (across as f32 * k).ceil() as u32).min(width);
             let y1 = (y0 + (GLYPH_H as f32 * k).ceil() as u32).min(height);
             for y in y0..y1 {
                 let (v0, v1) = ((y - y0) as f32 / k, (y + 1 - y0) as f32 / k);
@@ -676,7 +682,7 @@ fn raster(panel: &Panel, look: Look) -> Picture {
                     let mut cover = 0.0f32;
                     for gy in (v0 as usize)..glyph.len().min(v1.ceil() as usize) {
                         let tall = v1.min(gy as f32 + 1.0) - v0.max(gy as f32);
-                        for gx in (u0 as usize)..glyph[gy].len().min(u1.ceil() as usize) {
+                        for gx in (u0 as usize)..across.min(u1.ceil() as usize) {
                             if glyph[gy][gx] {
                                 cover += tall * (u1.min(gx as f32 + 1.0) - u0.max(gx as f32));
                             }
@@ -1065,6 +1071,48 @@ mod copy {
                 assert_eq!(corner == original[1], kept == 100);
                 assert_eq!(menu, original[0]);
                 assert_eq!(banner, original[2]);
+            }
+        }
+
+        #[test]
+        fn chinese_glyphs_take_two_columns_and_stay_inside_the_panel() {
+            let text = "分辨率与显存预算"; // 8 wide characters = 16 columns
+            let row = Row {
+                spans: vec![Span { column: 0, text: text.to_owned(), tone: Tone::Text }],
+                band: Band::Plain,
+            };
+            let panel = Panel { columns: 30, rows: vec![row] };
+            let picture = raster(&panel, Look::menu(1));
+            assert_eq!(picture.width, 2 * MARGIN + 30 * CELL_W);
+            let bg = palette().bg;
+            let limit = MARGIN + 16 * CELL_W;
+            for y in 0..picture.height {
+                for x in limit..picture.width {
+                    assert_eq!(
+                        picture.pixels[(y * picture.width + x) as usize], bg,
+                        "ink past the text's columns at {x},{y}"
+                    );
+                }
+            }
+            assert!(picture.pixels.iter().any(|p| *p != bg), "the glyphs drew nothing");
+        }
+
+        #[test]
+        fn chinese_text_past_the_edge_is_cut_not_wrapped_or_overflowing() {
+            let row = Row {
+                spans: vec![Span { column: 0, text: "分辨率与显存预算".repeat(4), tone: Tone::Text }],
+                band: Band::Plain,
+            };
+            let panel = Panel { columns: 10, rows: vec![row] };
+            let picture = raster(&panel, Look::menu(1));
+            assert_eq!(picture.width, 2 * MARGIN + 10 * CELL_W);
+            // Five wide characters fit in ten columns; the rest is cut.
+            let bg = palette().bg;
+            let limit = MARGIN + 10 * CELL_W;
+            for y in 0..picture.height {
+                for x in limit..picture.width {
+                    assert_eq!(picture.pixels[(y * picture.width + x) as usize], bg);
+                }
             }
         }
 

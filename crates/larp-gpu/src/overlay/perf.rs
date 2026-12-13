@@ -585,17 +585,19 @@ mod sampler {
         }
     }
 
-    /// A span that ends at the panel's right edge.
+    /// A span that ends at the panel's right edge. The width is counted in
+    /// grid columns, so a Chinese value lines up with an English one.
     fn right(text: impl Into<String>, tone: Tone) -> Span {
         let text = text.into();
-        span(COLUMNS.saturating_sub(text.chars().count() as u16), text, tone)
+        let wide = larp_core::i18n::display_width(&text).min(u16::MAX as usize) as u16;
+        span(COLUMNS.saturating_sub(wide), text, tone)
     }
 
     /// A row of a label at the left and its value at the right.
     fn line(label: &str, value: impl Into<String>, tone: Tone) -> Row {
         Row {
             band: Band::Plain,
-            spans: vec![span(0, label, Tone::Dim), right(value, tone)],
+            spans: vec![span(0, larp_core::i18n::tr(label), Tone::Dim), right(value, tone)],
         }
     }
 
@@ -618,9 +620,15 @@ mod sampler {
             Some(target) => {
                 // Keep both figures within four columns, even on cards over 99 GB.
                 let precision = usize::from(used.max(target) < 99.95);
-                format!("used {used:.precision$}  target {target:.precision$} GB")
+                larp_core::i18n::tr_with(
+                    "used {used}  target {target} GB",
+                    &[
+                        ("used", &format!("{used:.precision$}")),
+                        ("target", &format!("{target:.precision$}")),
+                    ],
+                )
             }
-            None => format!("used {used:.1} GB"),
+            None => larp_core::i18n::tr_with("used {used} GB", &[("used", &format!("{used:.1}"))]),
         };
         [line("VRAM", usage, tone), line("DXGI budget", format!("{:.1} GB", gb(budget)), Tone::Value)]
     }
@@ -791,7 +799,7 @@ mod sampler {
             // The card's last second, from the frame line.
             let [busy, copied] = [&BUSY, &COPIED].map(|v| f32::from_bits(v.load(Ordering::Relaxed)));
             if !busy.is_nan() {
-                rows.push(line("GPU", format!("{busy:.0}%  {copied:.0} MB/frame"), Tone::Value));
+                rows.push(line("GPU", format!("{busy:.0}%  {copied:.0} {}", larp_core::i18n::tr("MB/frame")), Tone::Value));
             }
             // The processors: this process's share of all of them, and the
             // whole PC's (near 100% the PC is the limit, not the card).
@@ -833,7 +841,10 @@ mod sampler {
             let [made, loaded, making, waiting] = crate::pipeline::host_counts();
             rows.push(line("pipelines", format!("{}", made + loaded), Tone::Value));
             if waiting > 0 {
-                rows.push(line("compiling", format!("{making} now, {} queued", waiting.saturating_sub(making)), Tone::Fixed));
+                rows.push(line("compiling", larp_core::i18n::tr_with(
+                    "{making} now, {queued} queued",
+                    &[("making", &making.to_string()), ("queued", &waiting.saturating_sub(making).to_string())],
+                ), Tone::Fixed));
             }
             Panel { columns: COLUMNS, rows }
         }
@@ -883,7 +894,10 @@ mod sampler {
                 for row in vram_rows(capacity << 30, Some((capacity - 6) << 30), (capacity - 1) << 30) {
                     let value = &row.spans[1];
                     assert!(row.spans[0].text.len() < value.column as usize);
-                    assert_eq!(value.column as usize + value.text.len(), COLUMNS as usize);
+                    assert_eq!(
+                        value.column as usize + larp_core::i18n::display_width(&value.text),
+                        COLUMNS as usize
+                    );
                 }
             }
         }
@@ -942,7 +956,9 @@ mod sampler {
             for stats in cases {
                 for (label, value, _) in framewarp_rows(stats) {
                     assert!(
-                        label.len() + 1 + value.len() <= COLUMNS as usize,
+                        larp_core::i18n::display_width(label) + 1
+                            + larp_core::i18n::display_width(value)
+                            <= COLUMNS as usize,
                         "row too wide: '{label}' + '{value}' > {COLUMNS}"
                     );
                 }
